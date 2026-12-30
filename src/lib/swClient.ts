@@ -116,19 +116,68 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   return outputArray;
 }
 
+export async function getExistingPushSubscription(): Promise<PushSubscription | null> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    if (!reg.pushManager) return null;
+    return await reg.pushManager.getSubscription();
+  } catch {
+    return null;
+  }
+}
+
+function uint8ArraysEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
 export async function subscribeToWebPush(vapidPublicKey: string): Promise<PushSubscription | null> {
   if (!vapidPublicKey.trim()) return null;
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null;
   const reg = await navigator.serviceWorker.ready;
   if (!reg.pushManager) return null;
 
+  const targetKey = urlBase64ToUint8Array(vapidPublicKey.trim());
   const existing = await reg.pushManager.getSubscription();
-  if (existing) return existing;
+  if (existing) {
+    const existingKeyBuf = existing.options?.applicationServerKey;
+    if (!existingKeyBuf || uint8ArraysEqual(new Uint8Array(existingKeyBuf), targetKey)) {
+      return existing;
+    }
+    // VAPID key changed — replace stale subscription cleanly
+    await existing.unsubscribe().catch(() => {});
+  }
 
   return reg.pushManager.subscribe({
     userVisibleOnly: true,
-    applicationServerKey: urlBase64ToUint8Array(vapidPublicKey.trim()),
+    applicationServerKey: targetKey,
   });
+}
+
+export async function sendTestRemotePush(
+  backendUrl: string,
+  subscription: PushSubscription,
+  delaySec: number = 5,
+): Promise<{ ok: boolean; status: number }> {
+  if (!backendUrl.trim()) return { ok: false, status: 0 };
+  try {
+    const endpoint = `${backendUrl.replace(/\/+$/, '')}/test`;
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        subscription: subscription.toJSON(),
+        delaySec,
+      }),
+    });
+    return { ok: res.ok, status: res.status };
+  } catch {
+    return { ok: false, status: 0 };
+  }
 }
 
 export async function syncTaskToPushBackend(

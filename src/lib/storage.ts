@@ -10,6 +10,7 @@ export const SW_CHANNEL_NAME = 'segodnya-sync';
 export function createInitialState(todayKey: string = getLocalDateKey()): PersistedState {
   return {
     version: 1,
+    updatedAt: 0,
     lastActiveDate: todayKey,
     tasks: [],
     staleTasks: [],
@@ -24,6 +25,7 @@ function normalizeState(raw: Partial<PersistedState> | null | undefined, todayKe
   }
   return {
     version: 1,
+    updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : 0,
     lastActiveDate: typeof raw.lastActiveDate === 'string' ? raw.lastActiveDate : todayKey,
     tasks: Array.isArray(raw.tasks) ? raw.tasks : [],
     staleTasks: Array.isArray(raw.staleTasks) ? raw.staleTasks : [],

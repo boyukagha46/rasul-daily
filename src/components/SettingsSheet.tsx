@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Bell, BellRing, ChevronDown, Smartphone, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Bell, BellRing, ChevronDown, Send, Smartphone, X } from 'lucide-react';
 import {
   TONE_LABELS,
   type AppSettings,
@@ -18,6 +18,7 @@ interface SettingsSheetProps {
   onChangeTone: (tone: NotificationTone) => void;
   onEnableNotifications: () => Promise<void>;
   onTestNotification: () => Promise<void>;
+  onTestRemotePush: () => Promise<void>;
   onOpenIosGuide: () => void;
   onSavePushConfig: (backendUrl: string, vapidPublicKey: string) => Promise<void>;
 }
@@ -34,6 +35,7 @@ export function SettingsSheet({
   onChangeTone,
   onEnableNotifications,
   onTestNotification,
+  onTestRemotePush,
   onOpenIosGuide,
   onSavePushConfig,
 }: SettingsSheetProps) {
@@ -41,6 +43,14 @@ export function SettingsSheet({
   const [backendUrl, setBackendUrl] = useState(settings.pushBackendUrl);
   const [vapidKey, setVapidKey] = useState(settings.vapidPublicKey);
   const [savingPush, setSavingPush] = useState(false);
+  const [testingRemote, setTestingRemote] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setBackendUrl(settings.pushBackendUrl);
+      setVapidKey(settings.vapidPublicKey);
+    }
+  }, [open, settings.pushBackendUrl, settings.vapidPublicKey]);
 
   if (!open) return null;
 
@@ -135,6 +145,25 @@ export function SettingsSheet({
             <BellRing className="h-4 w-4" />
             Проверить уведомление сейчас
           </button>
+
+          {permission === 'granted' && Boolean(settings.pushBackendUrl && settings.vapidPublicKey) && (
+            <button
+              type="button"
+              disabled={testingRemote}
+              onClick={async () => {
+                setTestingRemote(true);
+                try {
+                  await onTestRemotePush();
+                } finally {
+                  setTestingRemote(false);
+                }
+              }}
+              className="mt-2 flex h-10 w-full items-center justify-center gap-2 rounded-[14px] border border-[#242938] bg-[#131620] text-[13.5px] font-medium text-[#D8DCE8] active:bg-[#1E2331] disabled:opacity-50"
+            >
+              <Send className="h-3.5 w-3.5 text-[#F5B000]" />
+              {testingRemote ? 'Отправляем…' : 'Тест фонового Push (через 5 сек)'}
+            </button>
+          )}
         </section>
 
         {/* System notifications & iPhone install guide */}

@@ -166,11 +166,12 @@ function openIDB() {
 }
 
 async function mutateTaskInIDB(taskId, mutator) {
-  if (!taskId) return;
+  if (!taskId) return null;
   const db = await openIDB();
-  if (!db) return;
+  if (!db) return null;
 
-  await new Promise((resolve) => {
+  return new Promise((resolve) => {
+    let result = null;
     try {
       const tx = db.transaction(IDB_STORE, 'readwrite');
       const store = tx.objectStore(IDB_STORE);
@@ -179,18 +180,65 @@ async function mutateTaskInIDB(taskId, mutator) {
       getReq.onsuccess = () => {
         const state = getReq.result;
         if (state && Array.isArray(state.tasks)) {
-          const nextTasks = state.tasks.map((task) =>
-            task.id === taskId ? mutator(task) : task,
-          );
-          store.put({ ...state, tasks: nextTasks }, IDB_STATE_KEY);
+          let updatedTask = null;
+          const nextTasks = state.tasks.map((task) => {
+            if (task.id !== taskId) return task;
+            updatedTask = mutator(task);
+            return updatedTask;
+          });
+          const nextState = {
+            ...state,
+            updatedAt: Date.now(),
+            tasks: nextTasks,
+          };
+          store.put(nextState, IDB_STATE_KEY);
+          result = {
+            task: updatedTask,
+            pushBackendUrl: state.settings?.pushBackendUrl || '',
+          };
         }
       };
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
+      tx.oncomplete = () => resolve(result);
+      tx.onerror = () => resolve(null);
     } catch {
-      resolve();
+      resolve(null);
     }
   });
+}
+
+async function syncSnoozeToBackend(pushBackendUrl, task) {
+  if (!pushBackendUrl || !task || !task.dueAt) return;
+  try {
+    const sub = await self.registration.pushManager?.getSubscription();
+    if (!sub) return;
+    await fetch(`${pushBackendUrl.replace(/\/+$/, '')}/schedule`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        subscription: sub.toJSON(),
+        taskId: task.id,
+        taskTitle: task.title,
+        dueAt: task.dueAt,
+        title: '15 минут прошли',
+        body: `Вернёмся к «${task.title}»? Самое время добить и забыть.`,
+      }),
+    });
+  } catch {
+    // Non-blocking background sync
+  }
+}
+
+async function cancelTaskOnBackend(pushBackendUrl, taskId) {
+  if (!pushBackendUrl || !taskId) return;
+  try {
+    await fetch(`${pushBackendUrl.replace(/\/+$/, '')}/cancel`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ taskId }),
+    });
+  } catch {
+    // Non-blocking background cancel
+  }
 }
 
 async function broadcastStateUpdate() {
@@ -233,24 +281,34 @@ self.addEventListener('push', (event) => {
   }
 
   event.waitUntil(
-    self.registration.showNotification(payload.title, {
-      body: payload.body,
-      icon: resolveInScope('./icons/icon-192.png'),
-      badge: resolveInScope('./icons/badge-72.png'),
-      tag: payload.tag || (payload.taskId ? `segodnya-${payload.taskId}` : 'segodnya-push'),
-      renotify: true,
-      requireInteraction: true,
-      vibrate: VIBRATE_PATTERN,
-      data: {
-        taskId: payload.taskId,
-        taskTitle: payload.taskTitle,
-        url: payload.url || './',
-      },
-      actions: [
-        { action: 'done', title: 'Сделал' },
-        { action: 'snooze15', title: 'Через 15 мин' },
-      ],
-    }),
+    (async () => {
+      if (payload.taskId && payload.taskId !== 'test') {
+        await mutateTaskInIDB(payload.taskId, (task) => ({
+          ...task,
+          notifiedAt: Date.now(),
+        }));
+        await broadcastStateUpdate();
+      }
+
+      await self.registration.showNotification(payload.title, {
+        body: payload.body,
+        icon: resolveInScope('./icons/icon-192.png'),
+        badge: resolveInScope('./icons/badge-72.png'),
+        tag: payload.tag || (payload.taskId ? `segodnya-${payload.taskId}` : 'segodnya-push'),
+        renotify: true,
+        requireInteraction: true,
+        vibrate: VIBRATE_PATTERN,
+        data: {
+          taskId: payload.taskId,
+          taskTitle: payload.taskTitle,
+          url: payload.url || './',
+        },
+        actions: [
+          { action: 'done', title: 'Сделал' },
+          { action: 'snooze15', title: 'Через 15 мин' },
+        ],
+      });
+    })(),
   );
 });
 
@@ -264,26 +322,38 @@ self.addEventListener('notificationclick', (event) => {
 
   if (action === 'done' && taskId) {
     event.waitUntil(
-      mutateTaskInIDB(taskId, (task) => ({
-        ...task,
-        completed: true,
-        completedAt: Date.now(),
-      })).then(broadcastStateUpdate),
+      (async () => {
+        const res = await mutateTaskInIDB(taskId, (task) => ({
+          ...task,
+          completed: true,
+          completedAt: Date.now(),
+        }));
+        await broadcastStateUpdate();
+        if (res?.pushBackendUrl) {
+          await cancelTaskOnBackend(res.pushBackendUrl, taskId);
+        }
+      })(),
     );
     return;
   }
 
   if (action === 'snooze15' && taskId) {
     event.waitUntil(
-      mutateTaskInIDB(taskId, (task) => {
-        const now = Date.now();
-        const base = task.dueAt && task.dueAt > now ? task.dueAt : now;
-        return {
-          ...task,
-          dueAt: base + 15 * 60_000,
-          notifiedAt: null,
-        };
-      }).then(broadcastStateUpdate),
+      (async () => {
+        const res = await mutateTaskInIDB(taskId, (task) => {
+          const now = Date.now();
+          const base = task.dueAt && task.dueAt > now ? task.dueAt : now;
+          return {
+            ...task,
+            dueAt: base + 15 * 60_000,
+            notifiedAt: null,
+          };
+        });
+        await broadcastStateUpdate();
+        if (res?.pushBackendUrl && res?.task) {
+          await syncSnoozeToBackend(res.pushBackendUrl, res.task);
+        }
+      })(),
     );
     return;
   }

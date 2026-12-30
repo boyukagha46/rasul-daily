@@ -32,6 +32,7 @@ export interface AppSettings {
 
 export interface PersistedState {
   version: 1;
+  updatedAt: number;
   lastActiveDate: string;
   tasks: Task[];
   staleTasks: Task[];

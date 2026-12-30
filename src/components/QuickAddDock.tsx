@@ -9,14 +9,31 @@ interface QuickAddDockProps {
 
 type TimePreset = 'none' | '15m' | '30m' | '60m' | 'evening' | 'custom';
 
+function getDefaultCustomHM(): string {
+  const d = new Date(Date.now() + 45 * 60_000);
+  const roundedMin = Math.ceil(d.getMinutes() / 5) * 5;
+  d.setMinutes(roundedMin, 0, 0);
+  return formatTimeHM(d.getTime());
+}
+
 export function QuickAddDock({ onAddTask }: QuickAddDockProps) {
   const [title, setTitle] = useState('');
   const [preset, setPreset] = useState<TimePreset>('none');
-  const [customHM, setCustomHM] = useState('19:00');
+  const [customHM, setCustomHM] = useState(() => getDefaultCustomHM());
   const [showTimeBar, setShowTimeBar] = useState(false);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const timeInputRef = useRef<HTMLInputElement>(null);
+
+  const eveningTarget = (() => {
+    const now = new Date();
+    const target20 = parseTodayTimeHM('20:00', now);
+    if (target20 && target20 > now.getTime() + 20 * 60_000) {
+      return { dueAt: target20, label: '20:00' };
+    }
+    const fallback = addMinutesFromNow(90, now.getTime());
+    return { dueAt: fallback, label: formatTimeHM(fallback) };
+  })();
 
   function resolveDueAt(): number | null {
     const now = new Date();
@@ -27,11 +44,8 @@ export function QuickAddDock({ onAddTask }: QuickAddDockProps) {
         return addMinutesFromNow(30, now.getTime());
       case '60m':
         return addMinutesFromNow(60, now.getTime());
-      case 'evening': {
-        const target = parseTodayTimeHM('20:00', now);
-        if (target && target > now.getTime()) return target;
-        return addMinutesFromNow(90, now.getTime());
-      }
+      case 'evening':
+        return eveningTarget.dueAt;
       case 'custom':
         return parseTodayTimeHM(customHM, now);
       default:
@@ -48,7 +62,7 @@ export function QuickAddDock({ onAddTask }: QuickAddDockProps) {
       case '60m':
         return '+1ч';
       case 'evening':
-        return '20:00';
+        return eveningTarget.label;
       case 'custom':
         return customHM;
       default:
@@ -87,7 +101,7 @@ export function QuickAddDock({ onAddTask }: QuickAddDockProps) {
                 { id: '15m', label: '+15 мин' },
                 { id: '30m', label: '+30 мин' },
                 { id: '60m', label: '+1 час' },
-                { id: 'evening', label: '20:00' },
+                { id: 'evening', label: eveningTarget.label },
               ] as Array<{ id: TimePreset; label: string }>
             ).map((chip) => {
               const active = preset === chip.id;

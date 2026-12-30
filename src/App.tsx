@@ -14,9 +14,11 @@ import {
 } from './lib/storage';
 import {
   cancelTaskOnPushBackend,
+  getExistingPushSubscription,
   getNotificationPermission,
   registerAppServiceWorker,
   requestNotificationPermission,
+  sendTestRemotePush,
   showTaskNotification,
   subscribeToWebPush,
   syncTaskToPushBackend,
@@ -86,8 +88,17 @@ export function App() {
   } | null>(null);
 
   const toastTimerRef = useRef<number | null>(null);
+  const hasHydratedIDBRef = useRef(false);
   const stateRef = useRef(state);
   stateRef.current = state;
+
+  const updateState = useCallback((updater: (prev: PersistedState) => PersistedState) => {
+    setState((prev) => {
+      const next = updater(prev);
+      if (next === prev) return prev;
+      return { ...next, updatedAt: Date.now() };
+    });
+  }, []);
 
   const showToast = useCallback((next: Omit<ToastNotification, 'id'>, durationMs = 5500) => {
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
@@ -97,8 +108,9 @@ export function App() {
     }, durationMs);
   }, []);
 
-  // Persist every state change to both localStorage and IndexedDB (shared with Service Worker)
+  // Persist every state change AFTER initial IDB hydration so we never clobber background SW mutations
   useEffect(() => {
+    if (!hasHydratedIDBRef.current) return;
     void persistState(state);
   }, [state]);
 
@@ -107,22 +119,52 @@ export function App() {
     let active = true;
     void registerAppServiceWorker();
 
+    async function checkExistingPush() {
+      const { pushBackendUrl, vapidPublicKey, tone } = stateRef.current.settings;
+      if (getNotificationPermission() !== 'granted' || !pushBackendUrl || !vapidPublicKey) return;
+      try {
+        let sub = await getExistingPushSubscription();
+        if (!sub) {
+          sub = await subscribeToWebPush(vapidPublicKey);
+          if (sub) {
+            await fetch(`${pushBackendUrl.replace(/\/+$/, '')}/subscribe`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ subscription: sub.toJSON(), tone }),
+            }).catch(() => {});
+          }
+        }
+        if (active && sub) {
+          setPushConnected(true);
+        }
+      } catch {
+        // Ignore if push manager unavailable
+      }
+    }
+
     async function hydrateFromIDB() {
       const todayKey = getLocalDateKey();
       const fromIDB = await loadStateFromIDB(todayKey);
-      if (!active || !fromIDB) return;
-      const rolled = applyDayRollover(fromIDB, todayKey);
-      setState((prev) => {
-        // Prefer IDB if it has any tasks or newer archive changes (e.g., SW background mutation)
-        if (
-          rolled.tasks.length > 0 ||
-          rolled.archive.length > prev.archive.length ||
-          rolled.staleTasks.length > 0
-        ) {
-          return rolled;
+      if (!active) return;
+
+      let winningState = stateRef.current;
+      if (fromIDB) {
+        const rolled = applyDayRollover(fromIDB, todayKey);
+        const shouldAdoptIDB =
+          rolled.updatedAt > winningState.updatedAt ||
+          (winningState.updatedAt === 0 &&
+            (rolled.tasks.length > 0 ||
+              rolled.archive.length > 0 ||
+              rolled.staleTasks.length > 0));
+        if (shouldAdoptIDB) {
+          winningState = rolled;
+          setState(rolled);
         }
-        return prev;
-      });
+      }
+
+      hasHydratedIDBRef.current = true;
+      void persistState(winningState);
+      void checkExistingPush();
     }
 
     void hydrateFromIDB();
@@ -147,7 +189,7 @@ export function App() {
         setNow(new Date());
         setPermission(getNotificationPermission());
         const todayKey = getLocalDateKey();
-        setState((prev) => applyDayRollover(prev, todayKey));
+        updateState((prev) => applyDayRollover(prev, todayKey));
         void hydrateFromIDB();
       }
     };
@@ -159,7 +201,7 @@ export function App() {
       navigator.serviceWorker?.removeEventListener('message', onSwMessage);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, []);
+  }, [updateState]);
 
   // Clock tick (15s) + automatic midnight rollover + foreground reminder scheduler
   useEffect(() => {
@@ -170,7 +212,7 @@ export function App() {
       const current = stateRef.current;
 
       if (current.lastActiveDate !== todayKey) {
-        setState((prev) => applyDayRollover(prev, todayKey));
+        updateState((prev) => applyDayRollover(prev, todayKey));
         return;
       }
 
@@ -191,7 +233,7 @@ export function App() {
         current.settings.recentTemplateIds,
       );
 
-      setState((prev) => ({
+      updateState((prev) => ({
         ...prev,
         tasks: prev.tasks.map((t) =>
           t.id === dueTask.id ? { ...t, notifiedAt: nowMs } : t,
@@ -201,6 +243,11 @@ export function App() {
           recentTemplateIds: nextRecentIds,
         },
       }));
+
+      // Cancel matching cloud cron job so foreground + background push don't double-notify
+      if (current.settings.pushBackendUrl) {
+        void cancelTaskOnPushBackend(current.settings.pushBackendUrl, dueTask.id);
+      }
 
       await showTaskNotification(dueTask, notification);
       showToast(
@@ -218,7 +265,7 @@ export function App() {
     }, 10_000);
 
     return () => window.clearInterval(interval);
-  }, [showToast]);
+  }, [showToast, updateState]);
 
   // Built-in 1-tap focus timer countdown
   useEffect(() => {
@@ -286,7 +333,7 @@ export function App() {
         notifiedAt: null,
       };
 
-      setState((prev) => ({
+      updateState((prev) => ({
         ...prev,
         lastActiveDate: todayKey,
         tasks: [newTask, ...prev.tasks],
@@ -296,64 +343,68 @@ export function App() {
         void syncWithPushBackendIfConfigured(newTask);
       }
     },
-    [syncWithPushBackendIfConfigured],
+    [syncWithPushBackendIfConfigured, updateState],
   );
 
-  const handleToggleDone = useCallback((id: string) => {
-    let completedNow = false;
-    setState((prev) => {
-      const target = prev.tasks.find((t) => t.id === id);
-      if (!target) return prev;
+  const handleToggleDone = useCallback(
+    (id: string) => {
+      const target = stateRef.current.tasks.find((t) => t.id === id);
+      if (!target) return;
       const nextDone = !target.completed;
-      completedNow = nextDone;
       triggerHaptic(nextDone ? 'complete' : 'tap');
-      return {
-        ...prev,
-        tasks: prev.tasks.map((t) =>
-          t.id === id
-            ? { ...t, completed: nextDone, completedAt: nextDone ? Date.now() : null }
-            : t,
-        ),
+
+      const updatedTask: Task = {
+        ...target,
+        completed: nextDone,
+        completedAt: nextDone ? Date.now() : null,
       };
-    });
-    if (completedNow && stateRef.current.settings.pushBackendUrl) {
-      void cancelTaskOnPushBackend(stateRef.current.settings.pushBackendUrl, id);
-    }
-    setExpandedTaskId((prev) => (prev === id ? null : prev));
-  }, []);
+
+      updateState((prev) => ({
+        ...prev,
+        tasks: prev.tasks.map((t) => (t.id === id ? updatedTask : t)),
+      }));
+
+      if (nextDone && stateRef.current.settings.pushBackendUrl) {
+        void cancelTaskOnPushBackend(stateRef.current.settings.pushBackendUrl, id);
+      } else if (!nextDone && updatedTask.dueAt && updatedTask.dueAt > Date.now()) {
+        void syncWithPushBackendIfConfigured(updatedTask);
+      }
+      setExpandedTaskId((prev) => (prev === id ? null : prev));
+    },
+    [syncWithPushBackendIfConfigured, updateState],
+  );
 
   const handleSnooze = useCallback(
     (id: string, minutes: number) => {
-      triggerHaptic('snooze');
-      let updatedTask: Task | null = null;
+      const target = stateRef.current.tasks.find((t) => t.id === id);
+      if (!target) return;
 
-      setState((prev) => ({
+      triggerHaptic('snooze');
+      const nextDue = snoozeDueTime(target.dueAt, minutes);
+      const updatedTask: Task = { ...target, dueAt: nextDue, notifiedAt: null };
+
+      updateState((prev) => ({
         ...prev,
-        tasks: prev.tasks.map((t) => {
-          if (t.id !== id) return t;
-          const nextDue = snoozeDueTime(t.dueAt, minutes);
-          updatedTask = { ...t, dueAt: nextDue, notifiedAt: null };
-          return updatedTask;
-        }),
+        tasks: prev.tasks.map((t) => (t.id === id ? updatedTask : t)),
       }));
 
-      if (updatedTask) {
-        const task = updatedTask as Task;
-        showToast({
-          title: `Перенесено на ${formatTimeHM(task.dueAt!)}`,
-          body: task.title,
-        }, 2800);
-        void syncWithPushBackendIfConfigured(task);
-      }
+      showToast(
+        {
+          title: `Перенесено на ${formatTimeHM(nextDue)}`,
+          body: updatedTask.title,
+        },
+        2800,
+      );
+      void syncWithPushBackendIfConfigured(updatedTask);
       setExpandedTaskId(null);
     },
-    [showToast, syncWithPushBackendIfConfigured],
+    [showToast, syncWithPushBackendIfConfigured, updateState],
   );
 
   const handleDelete = useCallback(
     (id: string) => {
       triggerHaptic('delete');
-      setState((prev) => ({
+      updateState((prev) => ({
         ...prev,
         tasks: prev.tasks.filter((t) => t.id !== id),
       }));
@@ -363,7 +414,7 @@ export function App() {
       setExpandedTaskId((prev) => (prev === id ? null : prev));
       setActiveTimer((prev) => (prev?.taskId === id ? null : prev));
     },
-    [],
+    [updateState],
   );
 
   const handleExportICS = useCallback(
@@ -393,28 +444,31 @@ export function App() {
   const handleCarryAllStale = useCallback(() => {
     triggerHaptic('complete');
     const todayKey = getLocalDateKey();
-    setState((prev) => carryStaleTasksToToday(prev, todayKey));
+    updateState((prev) => carryStaleTasksToToday(prev, todayKey));
     showToast({ title: 'Задачи перенесены на сегодня' }, 2400);
-  }, [showToast]);
+  }, [showToast, updateState]);
 
   const handleDismissStale = useCallback(() => {
     triggerHaptic('tap');
-    setState((prev) => ({ ...prev, staleTasks: [] }));
-  }, []);
+    updateState((prev) => ({ ...prev, staleTasks: [] }));
+  }, [updateState]);
 
-  const handleChangeTone = useCallback((tone: NotificationTone) => {
-    setState((prev) => ({
-      ...prev,
-      settings: { ...prev.settings, tone },
-    }));
-  }, []);
+  const handleChangeTone = useCallback(
+    (tone: NotificationTone) => {
+      updateState((prev) => ({
+        ...prev,
+        settings: { ...prev.settings, tone },
+      }));
+    },
+    [updateState],
+  );
 
   const handleEnableNotifications = useCallback(async () => {
     const res = await requestNotificationPermission();
     setPermission(res);
 
     if (res === 'granted') {
-      setState((prev) => ({
+      updateState((prev) => ({
         ...prev,
         settings: { ...prev.settings, notificationsEnabled: true },
       }));
@@ -452,7 +506,7 @@ export function App() {
         body: 'Разреши их в настройках iPhone или используй кнопку «В календарь (.ics)».',
       }, 4800);
     }
-  }, [showToast]);
+  }, [showToast, updateState]);
 
   const handleTestNotification = useCallback(async () => {
     const sampleTask =
@@ -467,7 +521,7 @@ export function App() {
       stateRef.current.settings.recentTemplateIds,
     );
 
-    setState((prev) => ({
+    updateState((prev) => ({
       ...prev,
       settings: { ...prev.settings, recentTemplateIds: nextRecentIds },
     }));
@@ -484,14 +538,47 @@ export function App() {
     );
 
     if (result.delivered === 'fallback' && permission === 'default') {
-      // Gently hint that system notifications can be enabled
       setPermission(getNotificationPermission());
     }
-  }, [permission, showToast]);
+  }, [permission, showToast, updateState]);
+
+  const handleTestRemotePush = useCallback(async () => {
+    const { pushBackendUrl, vapidPublicKey } = stateRef.current.settings;
+    if (!pushBackendUrl || !vapidPublicKey) return;
+    try {
+      const sub = await subscribeToWebPush(vapidPublicKey);
+      if (!sub) {
+        showToast({
+          title: 'Фоновый Push недоступен',
+          body: 'На iPhone открой приложение с экрана «Домой».',
+        });
+        return;
+      }
+      const res = await sendTestRemotePush(pushBackendUrl, sub, 5);
+      if (res.ok) {
+        setPushConnected(true);
+        triggerHaptic('complete');
+        showToast({
+          title: 'Запланировано через 5 сек',
+          body: 'Можешь прямо сейчас свернуть приложение или заблокировать экран.',
+        }, 5500);
+      } else {
+        showToast({
+          title: 'Сервер не смог отправить Push',
+          body: `Код ответа: ${res.status || 'нет сети'}. Попробуй ещё раз.`,
+        });
+      }
+    } catch {
+      showToast({
+        title: 'Ошибка подключения к Push',
+        body: 'Проверь интернет и разрешения уведомлений.',
+      });
+    }
+  }, [showToast]);
 
   const handleSavePushConfig = useCallback(
     async (pushBackendUrl: string, vapidPublicKey: string) => {
-      setState((prev) => ({
+      updateState((prev) => ({
         ...prev,
         settings: { ...prev.settings, pushBackendUrl, vapidPublicKey },
       }));
@@ -549,16 +636,16 @@ export function App() {
         });
       }
     },
-    [showToast],
+    [showToast, updateState],
   );
 
   const handleCloseIosGuide = useCallback(() => {
     setIosGuideOpen(false);
-    setState((prev) => ({
+    updateState((prev) => ({
       ...prev,
       settings: { ...prev.settings, iosGuideDismissed: true },
     }));
-  }, []);
+  }, [updateState]);
 
   const { activeTasks, completedTasks } = useMemo(() => {
     const active: Task[] = [];
@@ -714,6 +801,7 @@ export function App() {
         onChangeTone={handleChangeTone}
         onEnableNotifications={handleEnableNotifications}
         onTestNotification={handleTestNotification}
+        onTestRemotePush={handleTestRemotePush}
         onOpenIosGuide={() => setIosGuideOpen(true)}
         onSavePushConfig={handleSavePushConfig}
       />

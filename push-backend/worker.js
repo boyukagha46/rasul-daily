@@ -240,7 +240,7 @@ async function sendWebPush(subscription, payloadObj, env) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
@@ -289,20 +289,36 @@ export default {
       }
 
       if (request.method === 'POST' && url.pathname === '/test') {
-        const raw = await env.PUSH_KV.get('default_subscription');
-        if (!raw) return jsonResponse({ error: 'No saved subscription yet' }, 404);
-        const result = await sendWebPush(
-          JSON.parse(raw),
-          {
-            title: 'Незакрытый квест на 15 минут…',
-            body: 'Фоновый Push работает! Можешь нажать «Сделал» прямо с экрана блокировки.',
-            taskId: 'test',
-            taskTitle: 'Тест',
-            tag: 'segodnya-test',
-            url: './',
-          },
-          env,
-        );
+        const body = await request.json().catch(() => ({}));
+        let subscription = body?.subscription;
+        if (!subscription?.endpoint) {
+          const raw = await env.PUSH_KV.get('default_subscription');
+          if (!raw) return jsonResponse({ error: 'No saved subscription yet' }, 404);
+          subscription = JSON.parse(raw);
+        } else {
+          await env.PUSH_KV.put('default_subscription', JSON.stringify(subscription));
+        }
+
+        const payload = {
+          title: 'Незакрытый квест на 15 минут…',
+          body: 'Фоновый Push работает! Уведомление дошло даже при закрытом приложении.',
+          taskId: 'test',
+          taskTitle: 'Тест',
+          tag: 'segodnya-test',
+          url: './',
+        };
+
+        const delaySec = Math.min(15, Math.max(0, Number(body?.delaySec || 0)));
+        if (delaySec > 0 && ctx?.waitUntil) {
+          ctx.waitUntil(
+            new Promise((resolve) => setTimeout(resolve, delaySec * 1000)).then(() =>
+              sendWebPush(subscription, payload, env),
+            ),
+          );
+          return jsonResponse({ ok: true, scheduledInSec: delaySec });
+        }
+
+        const result = await sendWebPush(subscription, payload, env);
         return jsonResponse(result, result.ok ? 200 : 502);
       }
 
