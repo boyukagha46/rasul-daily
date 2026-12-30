@@ -157,3 +157,21 @@ export async function syncTaskToPushBackend(
     return false;
   }
 }
+
+export async function cancelTaskOnPushBackend(
+  backendUrl: string,
+  taskId: string,
+): Promise<boolean> {
+  if (!backendUrl.trim() || !taskId) return false;
+  try {
+    const endpoint = `${backendUrl.replace(/\/+$/, '')}/cancel`;
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ taskId }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}

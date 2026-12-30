@@ -31,6 +31,8 @@ function normalizeState(raw: Partial<PersistedState> | null | undefined, todayKe
     settings: {
       ...DEFAULT_SETTINGS,
       ...(raw.settings && typeof raw.settings === 'object' ? raw.settings : {}),
+      pushBackendUrl: raw.settings?.pushBackendUrl || DEFAULT_SETTINGS.pushBackendUrl,
+      vapidPublicKey: raw.settings?.vapidPublicKey || DEFAULT_SETTINGS.vapidPublicKey,
       recentTemplateIds: Array.isArray(raw.settings?.recentTemplateIds)
         ? raw.settings.recentTemplateIds
         : [],

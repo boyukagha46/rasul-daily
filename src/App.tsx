@@ -13,6 +13,7 @@ import {
   SW_CHANNEL_NAME,
 } from './lib/storage';
 import {
+  cancelTaskOnPushBackend,
   getNotificationPermission,
   registerAppServiceWorker,
   requestNotificationPermission,
@@ -299,10 +300,12 @@ export function App() {
   );
 
   const handleToggleDone = useCallback((id: string) => {
+    let completedNow = false;
     setState((prev) => {
       const target = prev.tasks.find((t) => t.id === id);
       if (!target) return prev;
       const nextDone = !target.completed;
+      completedNow = nextDone;
       triggerHaptic(nextDone ? 'complete' : 'tap');
       return {
         ...prev,
@@ -313,6 +316,9 @@ export function App() {
         ),
       };
     });
+    if (completedNow && stateRef.current.settings.pushBackendUrl) {
+      void cancelTaskOnPushBackend(stateRef.current.settings.pushBackendUrl, id);
+    }
     setExpandedTaskId((prev) => (prev === id ? null : prev));
   }, []);
 
@@ -351,6 +357,9 @@ export function App() {
         ...prev,
         tasks: prev.tasks.filter((t) => t.id !== id),
       }));
+      if (stateRef.current.settings.pushBackendUrl) {
+        void cancelTaskOnPushBackend(stateRef.current.settings.pushBackendUrl, id);
+      }
       setExpandedTaskId((prev) => (prev === id ? null : prev));
       setActiveTimer((prev) => (prev?.taskId === id ? null : prev));
     },
@@ -410,9 +419,29 @@ export function App() {
         settings: { ...prev.settings, notificationsEnabled: true },
       }));
       triggerHaptic('complete');
+
+      const { pushBackendUrl, vapidPublicKey, tone } = stateRef.current.settings;
+      if (pushBackendUrl && vapidPublicKey) {
+        try {
+          const sub = await subscribeToWebPush(vapidPublicKey);
+          if (sub) {
+            const subRes = await fetch(`${pushBackendUrl.replace(/\/+$/, '')}/subscribe`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ subscription: sub.toJSON(), tone }),
+            });
+            if (subRes.ok) {
+              setPushConnected(true);
+            }
+          }
+        } catch {
+          // Non-blocking fallback
+        }
+      }
+
       showToast({
         title: 'Уведомления включены',
-        body: 'Теперь напоминания придут с вибрацией и быстрыми кнопками.',
+        body: 'Фоновые напоминания с вибрацией и кнопками готовы к работе.',
       }, 3600);
     } else if (res === 'unsupported') {
       setSettingsOpen(false);

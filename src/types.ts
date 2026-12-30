@@ -39,12 +39,16 @@ export interface PersistedState {
   settings: AppSettings;
 }
 
+export const DEFAULT_PUSH_BACKEND_URL = 'https://segodnya-push-worker.boyukagha46.workers.dev';
+export const DEFAULT_VAPID_PUBLIC_KEY =
+  'BLEhD40e7jpHXs28KQa-WUPYCjUB8IX92EyvT3A_ZXsD0v22LXVu1vAP6HuCPzSo4iXhF5wJNFni2aT96fm3R9c';
+
 export const DEFAULT_SETTINGS: AppSettings = {
   tone: 'humor',
   notificationsEnabled: false,
   iosGuideDismissed: false,
-  pushBackendUrl: '',
-  vapidPublicKey: '',
+  pushBackendUrl: DEFAULT_PUSH_BACKEND_URL,
+  vapidPublicKey: DEFAULT_VAPID_PUBLIC_KEY,
   recentTemplateIds: [],
 };
 
