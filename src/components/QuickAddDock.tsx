@@ -90,7 +90,10 @@ export function QuickAddDock({ onAddTask }: QuickAddDockProps) {
   const chosenLabel = activePresetLabel();
 
   return (
-    <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#1A1D26] bg-[#0B0D12]/95 backdrop-blur-xl pb-safe">
+    <div
+      className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border-hairline)] backdrop-blur-xl pb-safe"
+      style={{ backgroundColor: 'var(--bg-dock)' }}
+    >
       <div className="mx-auto max-w-lg px-4 pt-3">
         {/* 1-tap quick time presets */}
         {showTimeBar && (
@@ -116,8 +119,8 @@ export function QuickAddDock({ onAddTask }: QuickAddDockProps) {
                   }}
                   className={`h-8 shrink-0 rounded-full px-3 text-[13px] font-medium transition-colors ${
                     active
-                      ? 'bg-[#F5B000] text-[#08090C]'
-                      : 'bg-[#171A23] text-[#B3B8C8] active:bg-[#222634]'
+                      ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                      : 'bg-[var(--bg-raised)] text-[var(--ink-secondary)] active:bg-[var(--bg-raised-hover)]'
                   }`}
                 >
                   {chip.label}
@@ -128,8 +131,8 @@ export function QuickAddDock({ onAddTask }: QuickAddDockProps) {
             <label
               className={`inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3 text-[13px] font-medium transition-colors ${
                 preset === 'custom'
-                  ? 'bg-[#F5B000] text-[#08090C]'
-                  : 'bg-[#171A23] text-[#B3B8C8]'
+                  ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                  : 'bg-[var(--bg-raised)] text-[var(--ink-secondary)]'
               }`}
             >
               <Clock className="h-3.5 w-3.5" />
@@ -152,7 +155,7 @@ export function QuickAddDock({ onAddTask }: QuickAddDockProps) {
         )}
 
         <form onSubmit={handleSubmit} className="flex items-center gap-2.5">
-          <div className="flex min-h-[48px] flex-1 items-center gap-2 rounded-[16px] border border-[#222633] bg-[#13161E] px-3.5 focus-within:border-[#F5B000]/70">
+          <div className="flex min-h-[48px] flex-1 items-center gap-2 rounded-[16px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 focus-within:border-[var(--accent)]">
             <input
               ref={inputRef}
               type="text"
@@ -162,7 +165,7 @@ export function QuickAddDock({ onAddTask }: QuickAddDockProps) {
               placeholder="Добавить дело на сегодня"
               enterKeyHint="done"
               maxLength={140}
-              className="w-full bg-transparent py-2.5 text-[16px] text-[#F4F5F8] placeholder-[#686E82] outline-none"
+              className="w-full bg-transparent py-2.5 text-[16px] text-[var(--ink-primary)] placeholder-[var(--ink-muted)] outline-none"
             />
 
             <button
@@ -173,11 +176,12 @@ export function QuickAddDock({ onAddTask }: QuickAddDockProps) {
                 setShowTimeBar((v) => !v);
               }}
               aria-label="Выбрать время напоминания"
-              className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-2.5 text-[12.5px] font-semibold transition-colors ${
+              className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-2.5 text-[12.5px] font-semibold transition-colors"
+              style={
                 chosenLabel
-                  ? 'bg-[#F5B000]/16 text-[#F5B000]'
-                  : 'text-[#7F869A] hover:text-[#D1D5E0]'
-              }`}
+                  ? { backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }
+                  : { color: 'var(--ink-secondary)' }
+              }
             >
               <Clock className="h-3.5 w-3.5" />
               {chosenLabel && <span className="tabular-nums">{chosenLabel}</span>}
@@ -187,14 +191,14 @@ export function QuickAddDock({ onAddTask }: QuickAddDockProps) {
           <button
             type="submit"
             aria-label="Добавить задачу"
-            className="flex h-[48px] w-[48px] shrink-0 items-center justify-center rounded-[16px] bg-[#F5B000] text-[#08090C] transition-transform active:scale-95"
+            className="flex h-[48px] w-[48px] shrink-0 items-center justify-center rounded-[16px] bg-[var(--accent)] text-[var(--accent-ink)] transition-transform active:scale-95"
           >
             <Plus className="h-6 w-6" strokeWidth={2.5} />
           </button>
         </form>
 
         {showTimeBar && preset !== 'none' && (
-          <p className="mt-1.5 px-1 text-[12px] text-[#7D8396] tabular-nums">
+          <p className="mt-1.5 px-1 text-[12px] text-[var(--ink-secondary)] tabular-nums">
             Напомню в {formatTimeHM(resolveDueAt() ?? Date.now())}
           </p>
         )}

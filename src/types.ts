@@ -1,3 +1,5 @@
+import type { ThemeId } from './lib/themes';
+
 export type NotificationTone = 'calm' | 'humor' | 'challenge';
 
 export interface Task {
@@ -22,6 +24,7 @@ export interface ArchivedTask {
 }
 
 export interface AppSettings {
+  theme: ThemeId;
   tone: NotificationTone;
   notificationsEnabled: boolean;
   iosGuideDismissed: boolean;
@@ -45,6 +48,7 @@ export const DEFAULT_VAPID_PUBLIC_KEY =
   'BLEhD40e7jpHXs28KQa-WUPYCjUB8IX92EyvT3A_ZXsD0v22LXVu1vAP6HuCPzSo4iXhF5wJNFni2aT96fm3R9c';
 
 export const DEFAULT_SETTINGS: AppSettings = {
+  theme: 'amber',
   tone: 'humor',
   notificationsEnabled: false,
   iosGuideDismissed: false,

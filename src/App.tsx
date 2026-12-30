@@ -6,6 +6,7 @@ import { applyDayRollover, carryStaleTasksToToday } from './lib/rollover';
 import { generateCatchyNotification } from './lib/notifications';
 import { downloadTaskICS } from './lib/ics';
 import { isIOSSafariBrowser, triggerHaptic } from './lib/haptics';
+import { applyThemeToDocument, type ThemeId } from './lib/themes';
 import {
   loadStateFromIDB,
   loadStateSync,
@@ -107,6 +108,11 @@ export function App() {
       setToast(null);
     }, durationMs);
   }, []);
+
+  // Apply selected theme to document root & iOS status bar theme-color
+  useEffect(() => {
+    applyThemeToDocument(state.settings.theme);
+  }, [state.settings.theme]);
 
   // Persist every state change AFTER initial IDB hydration so we never clobber background SW mutations
   useEffect(() => {
@@ -453,6 +459,17 @@ export function App() {
     updateState((prev) => ({ ...prev, staleTasks: [] }));
   }, [updateState]);
 
+  const handleChangeTheme = useCallback(
+    (theme: ThemeId) => {
+      applyThemeToDocument(theme);
+      updateState((prev) => ({
+        ...prev,
+        settings: { ...prev.settings, theme },
+      }));
+    },
+    [updateState],
+  );
+
   const handleChangeTone = useCallback(
     (tone: NotificationTone) => {
       updateState((prev) => ({
@@ -576,69 +593,6 @@ export function App() {
     }
   }, [showToast]);
 
-  const handleSavePushConfig = useCallback(
-    async (pushBackendUrl: string, vapidPublicKey: string) => {
-      updateState((prev) => ({
-        ...prev,
-        settings: { ...prev.settings, pushBackendUrl, vapidPublicKey },
-      }));
-
-      if (!pushBackendUrl || !vapidPublicKey) {
-        setPushConnected(false);
-        showToast({ title: 'Настройки Push-сервера очищены' }, 2500);
-        return;
-      }
-
-      try {
-        const perm = await requestNotificationPermission();
-        setPermission(perm);
-        if (perm !== 'granted') {
-          showToast({
-            title: 'Нужно разрешение на уведомления',
-            body: 'Сначала разреши уведомления, затем подключи Push-сервер.',
-          });
-          return;
-        }
-
-        const sub = await subscribeToWebPush(vapidPublicKey);
-        if (!sub) {
-          showToast({
-            title: 'Push недоступен в этом браузере',
-            body: 'На iPhone открой приложение с экрана «Домой».',
-          });
-          return;
-        }
-
-        const endpoint = `${pushBackendUrl.replace(/\/+$/, '')}/subscribe`;
-        const res = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ subscription: sub.toJSON(), tone: stateRef.current.settings.tone }),
-        });
-
-        if (res.ok) {
-          setPushConnected(true);
-          triggerHaptic('complete');
-          showToast({
-            title: 'Фоновые Push подключены',
-            body: 'Задачи со временем теперь будут приходить даже при закрытом приложении.',
-          });
-        } else {
-          showToast({
-            title: 'Сервер ответил ошибкой',
-            body: `HTTP ${res.status}. Проверь URL воркера и VAPID ключ.`,
-          });
-        }
-      } catch {
-        showToast({
-          title: 'Не удалось связаться с сервером',
-          body: 'Проверь адрес Push-сервера и доступ к сети.',
-        });
-      }
-    },
-    [showToast, updateState],
-  );
-
   const handleCloseIosGuide = useCallback(() => {
     setIosGuideOpen(false);
     updateState((prev) => ({
@@ -675,7 +629,7 @@ export function App() {
   const nowMs = now.getTime();
 
   return (
-    <div className="flex min-h-[100dvh] flex-col bg-[#08090C] text-[#F4F5F8]">
+    <div className="flex min-h-[100dvh] flex-col bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
       <DayHeader
         total={totalCount}
         completed={completedCount}
@@ -717,17 +671,20 @@ export function App() {
 
         {totalCount === 0 ? (
           <section className="flex flex-1 flex-col items-start justify-center px-6 py-16">
-            <h2 className="text-[24px] leading-[1.25] font-semibold tracking-[-0.02em] text-[#F4F5F8]">
+            <h2 className="text-[24px] leading-[1.25] font-semibold tracking-[-0.02em] text-[var(--ink-primary)]">
               На сегодня пока пусто
             </h2>
-            <p className="mt-2.5 max-w-[30ch] text-[15px] leading-[1.5] text-[#888E9F]">
+            <p className="mt-2.5 max-w-[30ch] text-[15px] leading-[1.5] text-[var(--ink-secondary)]">
               Добавь 2–3 главных дела внизу — и закрой их без лишнего шума.
             </p>
           </section>
         ) : (
           <section aria-label="Задачи на сегодня">
             {allDone && (
-              <div className="mx-5 mb-2 flex items-center gap-2.5 rounded-[14px] bg-[#F5B000]/10 px-4 py-3 text-[#F5B000]">
+              <div
+                className="mx-5 mb-2 flex items-center gap-2.5 rounded-[14px] px-4 py-3 text-[var(--accent)]"
+                style={{ backgroundColor: 'var(--accent-soft)' }}
+              >
                 <CheckCheck className="h-5 w-5 shrink-0" />
                 <p className="text-[14.5px] font-medium">
                   Все дела на сегодня закрыты. Можно спокойно выдохнуть.
@@ -756,7 +713,7 @@ export function App() {
 
             {completedTasks.length > 0 && (
               <div className="mt-4">
-                <p className="px-5 pb-1.5 text-[13px] font-medium text-[#60667A]">
+                <p className="px-5 pb-1.5 text-[13px] font-medium text-[var(--ink-muted)]">
                   Сделано сегодня
                 </p>
                 <ul>
@@ -781,7 +738,7 @@ export function App() {
             )}
 
             {activeTasks.length > 0 && (
-              <p className="mt-6 px-5 text-[12.5px] text-[#555B6D]">
+              <p className="mt-6 px-5 text-[12.5px] text-[var(--ink-muted)]">
                 Свайп вправо — готово. Свайп влево — перенос или удалить. Тап — таймер и календарь.
               </p>
             )}
@@ -798,12 +755,12 @@ export function App() {
         archivedCount={state.archive.length}
         pushConnected={pushConnected}
         onClose={() => setSettingsOpen(false)}
+        onChangeTheme={handleChangeTheme}
         onChangeTone={handleChangeTone}
         onEnableNotifications={handleEnableNotifications}
         onTestNotification={handleTestNotification}
         onTestRemotePush={handleTestRemotePush}
         onOpenIosGuide={() => setIosGuideOpen(true)}
-        onSavePushConfig={handleSavePushConfig}
       />
 
       <IosInstallGuide open={iosGuideOpen} onClose={handleCloseIosGuide} />

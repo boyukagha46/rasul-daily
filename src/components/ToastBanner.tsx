@@ -24,19 +24,21 @@ export function ToastBanner({
 
   return (
     <div className="pointer-events-none fixed inset-x-0 top-safe z-50 px-4">
-      <div className="pointer-events-auto mx-auto max-w-lg rounded-[18px] border border-[#2B3040] bg-[#141720]/96 p-3.5 shadow-[0_14px_40px_rgba(0,0,0,0.6)] backdrop-blur-xl">
+      <div className="pointer-events-auto mx-auto max-w-lg rounded-[18px] border border-[var(--border-strong)] bg-[var(--bg-surface)]/96 p-3.5 shadow-[0_14px_40px_rgba(0,0,0,0.4)] backdrop-blur-xl">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-[14.5px] font-semibold text-[#F5B000]">{toast.title}</p>
+            <p className="text-[14.5px] font-semibold text-[var(--accent)]">{toast.title}</p>
             {toast.body && (
-              <p className="mt-1 text-[13.5px] leading-[1.4] text-[#E6E8F0]">{toast.body}</p>
+              <p className="mt-1 text-[13.5px] leading-[1.4] text-[var(--ink-primary)]">
+                {toast.body}
+              </p>
             )}
           </div>
           <button
             type="button"
             onClick={onDismiss}
             aria-label="Скрыть уведомление"
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[#888E9F] active:bg-[#222736]"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--ink-secondary)] active:bg-[var(--bg-raised)]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -50,7 +52,7 @@ export function ToastBanner({
                 onActionDone(toast.taskId!);
                 onDismiss();
               }}
-              className="h-9 flex-1 rounded-[11px] bg-[#F5B000] text-[13.5px] font-semibold text-[#08090C] active:scale-[0.98]"
+              className="h-9 flex-1 rounded-[11px] bg-[var(--accent)] text-[13.5px] font-semibold text-[var(--accent-ink)] active:scale-[0.98]"
             >
               Сделал
             </button>
@@ -60,7 +62,7 @@ export function ToastBanner({
                 onActionSnooze(toast.taskId!, 15);
                 onDismiss();
               }}
-              className="h-9 flex-1 rounded-[11px] bg-[#1F2330] text-[13.5px] font-medium text-[#E4E7F0] active:bg-[#2A2F40]"
+              className="h-9 flex-1 rounded-[11px] bg-[var(--bg-raised)] text-[13.5px] font-medium text-[var(--ink-primary)] active:bg-[var(--bg-raised-hover)]"
             >
               Через 15 мин
             </button>

@@ -1,5 +1,6 @@
 import { DEFAULT_SETTINGS, type PersistedState } from '../types';
 import { getLocalDateKey } from './date';
+import { isValidThemeId } from './themes';
 
 export const LS_KEY = 'segodnya_state_v1';
 export const IDB_NAME = 'segodnya-db';
@@ -33,6 +34,7 @@ function normalizeState(raw: Partial<PersistedState> | null | undefined, todayKe
     settings: {
       ...DEFAULT_SETTINGS,
       ...(raw.settings && typeof raw.settings === 'object' ? raw.settings : {}),
+      theme: isValidThemeId(raw.settings?.theme) ? raw.settings.theme : DEFAULT_SETTINGS.theme,
       pushBackendUrl: raw.settings?.pushBackendUrl || DEFAULT_SETTINGS.pushBackendUrl,
       vapidPublicKey: raw.settings?.vapidPublicKey || DEFAULT_SETTINGS.vapidPublicKey,
       recentTemplateIds: Array.isArray(raw.settings?.recentTemplateIds)
