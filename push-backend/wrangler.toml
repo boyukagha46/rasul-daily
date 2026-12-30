@@ -1,0 +1,16 @@
+name = "segodnya-push-worker"
+main = "worker.js"
+compatibility_date = "2025-05-01"
+
+[triggers]
+# Runs every minute to dispatch scheduled tasks
+crons = ["* * * * *"]
+
+[vars]
+VAPID_SUBJECT = "mailto:you@example.com"
+
+# 1. Create KV namespace: npx wrangler kv namespace create PUSH_KV
+# 2. Paste its ID below:
+[[kv_namespaces]]
+binding = "PUSH_KV"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"

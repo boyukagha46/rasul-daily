@@ -1,0 +1,130 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: #08090c;
+  --bg-surface: #12141a;
+  --bg-raised: #1b1e27;
+  --border-hairline: #1d202a;
+  --ink-primary: #f4f5f8;
+  --ink-secondary: #888e9f;
+  --accent: #f5b000;
+  --accent-bright: #ffc52e;
+  --danger: #e5484d;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: 'Golos Text', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', sans-serif;
+  overscroll-behavior-y: none;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.pt-safe {
+  padding-top: max(14px, var(--safe-top));
+}
+
+.pb-safe {
+  padding-bottom: max(14px, var(--safe-bottom));
+}
+
+.top-safe {
+  top: calc(var(--safe-top) + 12px);
+}
+
+/* Smooth SVG checkmark pop */
+@keyframes checkDraw {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.animate-check-draw {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 0;
+  animation: checkDraw 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes popScale {
+  0% {
+    transform: scale(0.84);
+  }
+  55% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.animate-pop {
+  animation: popScale 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes sheetUp {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.animate-sheet-up {
+  animation: sheetUp 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Animated strikethrough line across completed text */
+.task-strike {
+  position: relative;
+  display: inline;
+  background-image: linear-gradient(currentColor, currentColor);
+  background-position: 0% 56%;
+  background-repeat: no-repeat;
+  background-size: 0% 1.5px;
+  transition: background-size 260ms cubic-bezier(0.22, 1, 0.36, 1), color 220ms ease;
+}
+
+.task-strike[data-done='true'] {
+  background-size: 100% 1.5px;
+}
+
+/* Hide scrollbars cleanly for horizontal time chips */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Dark native time picker indicator */
+input[type='time']::-webkit-calendar-picker-indicator {
+  filter: invert(0.85);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-check-draw,
+  .animate-pop,
+  .animate-sheet-up {
+    animation: none;
+  }
+  .task-strike {
+    transition: none;
+  }
+}
