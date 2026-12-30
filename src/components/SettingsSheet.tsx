@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Bell, BellRing, Check, Send, Smartphone, X } from 'lucide-react';
+import { Bell, BellRing, Send, Smartphone, X } from 'lucide-react';
 import {
   TONE_LABELS,
   type AppSettings,
@@ -66,7 +66,7 @@ export function SettingsSheet({
         aria-modal="true"
         aria-label="Настройки"
         onClick={(e) => e.stopPropagation()}
-        className="animate-sheet-up max-h-[88dvh] w-full max-w-lg overflow-y-auto rounded-t-[26px] border-t border-[var(--border-strong)] bg-[var(--bg-sheet)] px-5 pt-3 pb-safe"
+        className="animate-sheet-up no-scrollbar max-h-[88dvh] w-full max-w-lg overflow-y-auto rounded-t-[26px] border-t border-[var(--border-strong)] bg-[var(--bg-sheet)] px-5 pt-3 pb-safe"
       >
         {/* Drag handle */}
         <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-[var(--border-strong)]" />
@@ -88,7 +88,7 @@ export function SettingsSheet({
           <p className="mb-2.5 text-[14px] font-medium text-[var(--ink-secondary)]">
             Тема и цвет
           </p>
-          <div className="grid grid-cols-5 gap-2">
+          <div className="grid grid-cols-4 gap-2">
             {APP_THEMES.map((theme) => {
               const selected = settings.theme === theme.id;
               return (
@@ -100,26 +100,37 @@ export function SettingsSheet({
                     onChangeTheme(theme.id);
                   }}
                   aria-pressed={selected}
-                  className="flex flex-col items-center gap-1.5 rounded-[14px] border px-1.5 py-2.5 transition-colors"
+                  className="flex flex-col items-center gap-2 rounded-[14px] border px-2 py-2.5 transition-colors"
                   style={{
                     borderColor: selected ? 'var(--accent)' : 'var(--border-hairline)',
                     backgroundColor: selected ? 'var(--accent-soft)' : 'var(--bg-surface)',
                   }}
                 >
-                  <span
-                    className="relative flex h-8 w-8 items-center justify-center rounded-full border border-black/20 shadow-xs"
-                    style={{
-                      background: `linear-gradient(135deg, ${theme.swatchBg} 50%, ${theme.swatchAccent} 50%)`,
-                    }}
+                  <svg
+                    viewBox="0 0 36 36"
+                    className="h-8 w-8 shrink-0"
+                    aria-hidden="true"
                   >
-                    {selected && (
-                      <span className="flex h-4 w-4 items-center justify-center rounded-full bg-black/70 text-white">
-                        <Check className="h-2.5 w-2.5" strokeWidth={3} />
-                      </span>
-                    )}
-                  </span>
+                    <defs>
+                      <clipPath id={`swatch-${theme.id}`}>
+                        <circle cx="18" cy="18" r="16" />
+                      </clipPath>
+                    </defs>
+                    <g clipPath={`url(#swatch-${theme.id})`}>
+                      <rect x="0" y="0" width="36" height="36" fill={theme.swatchBg} />
+                      <polygon points="36,0 36,36 0,36" fill={theme.swatchAccent} />
+                    </g>
+                    <circle
+                      cx="18"
+                      cy="18"
+                      r="16"
+                      fill="none"
+                      stroke={selected ? theme.swatchAccent : 'rgba(128,128,128,0.28)'}
+                      strokeWidth={selected ? '2' : '1'}
+                    />
+                  </svg>
                   <span
-                    className="text-[11.5px] font-medium"
+                    className="text-[12px] font-medium leading-none"
                     style={{
                       color: selected ? 'var(--ink-primary)' : 'var(--ink-secondary)',
                     }}

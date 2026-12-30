@@ -1,4 +1,12 @@
-export type ThemeId = 'amber' | 'cobalt' | 'emerald' | 'coral' | 'paper';
+export type ThemeId =
+  | 'mono'
+  | 'amber'
+  | 'violet'
+  | 'cobalt'
+  | 'emerald'
+  | 'sunset'
+  | 'steel'
+  | 'paper';
 
 export interface ThemeMeta {
   id: ThemeId;
@@ -11,12 +19,28 @@ export interface ThemeMeta {
 
 export const APP_THEMES: ThemeMeta[] = [
   {
+    id: 'mono',
+    name: 'Ч/Б',
+    isLight: false,
+    swatchBg: '#000000',
+    swatchAccent: '#FFFFFF',
+    themeColor: '#000000',
+  },
+  {
     id: 'amber',
     name: 'Янтарь',
     isLight: false,
     swatchBg: '#08090C',
     swatchAccent: '#F5B000',
     themeColor: '#08090C',
+  },
+  {
+    id: 'violet',
+    name: 'Неон',
+    isLight: false,
+    swatchBg: '#09070F',
+    swatchAccent: '#9D7BFF',
+    themeColor: '#09070F',
   },
   {
     id: 'cobalt',
@@ -28,27 +52,35 @@ export const APP_THEMES: ThemeMeta[] = [
   },
   {
     id: 'emerald',
-    name: 'Изумруд',
+    name: 'Матча',
     isLight: false,
     swatchBg: '#070C0A',
     swatchAccent: '#20D48C',
     themeColor: '#070C0A',
   },
   {
-    id: 'coral',
-    name: 'Коралл',
+    id: 'sunset',
+    name: 'Закат',
     isLight: false,
-    swatchBg: '#0C0809',
-    swatchAccent: '#FF5C60',
-    themeColor: '#0C0809',
+    swatchBg: '#0E0807',
+    swatchAccent: '#FF6B4A',
+    themeColor: '#0E0807',
+  },
+  {
+    id: 'steel',
+    name: 'Титан',
+    isLight: false,
+    swatchBg: '#101216',
+    swatchAccent: '#C6D3E3',
+    themeColor: '#101216',
   },
   {
     id: 'paper',
-    name: 'Светлая',
+    name: 'Бумага',
     isLight: true,
-    swatchBg: '#F5F5F1',
-    swatchAccent: '#D98A00',
-    themeColor: '#F5F5F1',
+    swatchBg: '#F5F4EF',
+    swatchAccent: '#13151A',
+    themeColor: '#F5F4EF',
   },
 ];
 
@@ -58,7 +90,7 @@ export function isValidThemeId(val: unknown): val is ThemeId {
 
 export function applyThemeToDocument(themeId: ThemeId): void {
   if (typeof document === 'undefined') return;
-  const meta = APP_THEMES.find((t) => t.id === themeId) ?? APP_THEMES[0];
+  const meta = APP_THEMES.find((t) => t.id === themeId) ?? APP_THEMES[1];
   const root = document.documentElement;
   root.dataset.theme = meta.id;
   root.style.colorScheme = meta.isLight ? 'light' : 'dark';

@@ -19,7 +19,7 @@ export function IosInstallGuide({ open, onClose }: IosInstallGuideProps) {
         aria-modal="true"
         aria-label="Как добавить на экран Домой iPhone"
         onClick={(e) => e.stopPropagation()}
-        className="animate-sheet-up max-h-[88dvh] w-full max-w-lg overflow-y-auto rounded-t-[26px] border-t border-[var(--border-strong)] bg-[var(--bg-sheet)] px-5 pt-3 pb-safe"
+        className="animate-sheet-up no-scrollbar max-h-[88dvh] w-full max-w-lg overflow-y-auto rounded-t-[26px] border-t border-[var(--border-strong)] bg-[var(--bg-sheet)] px-5 pt-3 pb-safe"
       >
         <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-[var(--border-strong)]" />
 
