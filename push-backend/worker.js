@@ -23,6 +23,25 @@ const CORS_HEADERS = {
 };
 
 const TEXT_ENCODER = new TextEncoder();
+const JOBS_INDEX_KEY = 'jobs_index';
+const JOB_MAX_AGE_MS = 48 * 60 * 60 * 1000;
+
+// shortcut: single KV JSON key trades concurrent multi-device write safety for 0 KV.list() ops; upgrade to Durable Objects if concurrent writes collide.
+async function loadJobs(kv) {
+  const data = await kv.get(JOBS_INDEX_KEY, 'json');
+  return data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+}
+
+function pruneStaleJobs(jobs, now) {
+  let pruned = false;
+  for (const [id, job] of Object.entries(jobs)) {
+    if (!job || typeof job.dueAt !== 'number' || now - job.dueAt > JOB_MAX_AGE_MS) {
+      delete jobs[id];
+      pruned = true;
+    }
+  }
+  return pruned;
+}
 
 function jsonResponse(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -271,11 +290,10 @@ export default {
         if (!body?.subscription?.endpoint || !body?.taskId || typeof body?.dueAt !== 'number') {
           return jsonResponse({ error: 'Missing subscription, taskId, or dueAt' }, 400);
         }
-        await env.PUSH_KV.put('default_subscription', JSON.stringify(body.subscription));
-        const key = `job:${body.taskId}`;
-        await env.PUSH_KV.put(key, JSON.stringify(body), {
-          expirationTtl: 60 * 60 * 48,
-        });
+        const jobs = await loadJobs(env.PUSH_KV);
+        pruneStaleJobs(jobs, Date.now());
+        jobs[body.taskId] = body;
+        await env.PUSH_KV.put(JOBS_INDEX_KEY, JSON.stringify(jobs));
         return jsonResponse({ ok: true, scheduledFor: new Date(body.dueAt).toISOString() });
       }
 
@@ -284,7 +302,11 @@ export default {
         if (!body?.taskId) {
           return jsonResponse({ error: 'Missing taskId' }, 400);
         }
-        await env.PUSH_KV.delete(`job:${body.taskId}`);
+        const jobs = await loadJobs(env.PUSH_KV);
+        if (Object.prototype.hasOwnProperty.call(jobs, body.taskId)) {
+          delete jobs[body.taskId];
+          await env.PUSH_KV.put(JOBS_INDEX_KEY, JSON.stringify(jobs));
+        }
         return jsonResponse({ ok: true });
       }
 
@@ -332,16 +354,13 @@ export default {
   async scheduled(_event, env) {
     if (!env.PUSH_KV || !env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return;
 
-    const list = await env.PUSH_KV.list({ prefix: 'job:' });
+    const jobs = await loadJobs(env.PUSH_KV);
     const now = Date.now();
+    let changed = pruneStaleJobs(jobs, now);
     let dispatched = 0;
 
-    for (const item of list.keys) {
-      const raw = await env.PUSH_KV.get(item.name);
-      if (!raw) continue;
-
-      const job = JSON.parse(raw);
-      if (typeof job.dueAt === 'number' && job.dueAt <= now) {
+    for (const [id, job] of Object.entries(jobs)) {
+      if (job.dueAt <= now) {
         try {
           await sendWebPush(
             job.subscription,
@@ -356,10 +375,17 @@ export default {
             env,
           );
           dispatched += 1;
+        } catch (err) {
+          console.log(JSON.stringify({ event: 'cron_push_error', taskId: id, message: err?.message }));
         } finally {
-          await env.PUSH_KV.delete(item.name);
+          delete jobs[id];
+          changed = true;
         }
       }
+    }
+
+    if (changed) {
+      await env.PUSH_KV.put(JOBS_INDEX_KEY, JSON.stringify(jobs));
     }
 
     if (dispatched > 0) {
